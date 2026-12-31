@@ -1,5 +1,12 @@
 const STOP = new Set('a an and are at can did do does for from how in is it me my of on or tell that the this to was were what when where which who why will with you'.split(' '));
 const FRESH = /\b(current|currently|incumbent|latest|as of|since)\b/i;
+
+// Decides what is sent to Wikipedia automatically, so it leaves out pasted code and how-to questions.
+export function isTimely(text) {
+  if (text.length > 200 || /[`{}=;<>\n]|\w\(/.test(text) || /^\s*(how|why|write|fix|create|make|explain|debug|convert)\b|\byou\b|\byour\b/i.test(text)) return false;
+  return /\bwho(’s|'s|\s+(is|are|was|were|won|leads|runs|owns))\b|\b(latest|newest|president|prime minister|(?<!\d\s?)pm|ceo|chief minister|army chief)\b/i.test(text);
+}
+
 const sentences = text => [...new Intl.Segmenter('en', { granularity: 'sentence' }).segment(text)].map(s => s.segment.trim()).filter(Boolean);
 
 // Keeps the sentences most related to the question: small models read slowly, so whole articles would take minutes.

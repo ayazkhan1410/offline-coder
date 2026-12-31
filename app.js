@@ -2,12 +2,10 @@ import { Wllama, LoggerWithoutDebug } from './vendor/wllama.js';
 import { marked } from './vendor/marked.js';
 import DOMPurify from './vendor/purify.js';
 import { trim } from './trim.js';
-import { lookup } from './lookup.js';
+import { isTimely, lookup } from './lookup.js';
 
 const MODEL = 'https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf';
 const CONTEXT = 8192, MAX_ANSWER = 2048;
-// The model is too small to warn about this reliably, so the page does it.
-const TIMELY = /\b(who(’s|'s| is| are| was| won)|latest|newest|currently|today|news|price|president|prime minister|pm of|20[2-9]\d)\b/i;
 const system = () => ({ role: 'system', content: `You are a helpful coding assistant. Answer directly, put code in fenced Markdown blocks with the language name, and say so when you are unsure. Today is ${new Date().toDateString()}.` });
 
 const $ = id => document.getElementById(id);
@@ -129,12 +127,13 @@ async function ask(text) {
   const question = { role: 'user', content: text };
   try {
     let prompt = question, footer = '';
-    if ($('lookup').checked && navigator.onLine) {
+    const mode = $('lookup').value;
+    if (navigator.onLine && (mode === 'always' || (mode === 'auto' && isTimely(text)))) {
       $('status').textContent = 'Searching Wikipedia…';
       try {
         const found = await lookup(text, running.signal);
         if (found.text) {
-          prompt = { role: 'user', content: `Reference text from Wikipedia, fetched today:\n${found.text}\n\nAnswer using the reference text where it is relevant. Question: ${text}` };
+          prompt = { role: 'user', content: `Reference text from Wikipedia, fetched today:\n${found.text}\n\nAnswer in plain sentences, not a code block, using the reference text where it is relevant. Question: ${text}` };
           footer = '\n\nLooked up on Wikipedia: ' + found.titles.map(t => `[${t}](https://en.wikipedia.org/wiki/${encodeURIComponent(t.replaceAll(' ', '_'))})`).join(', ');
         } else footer = '\n\n*Wikipedia had nothing on this, so the answer may be out of date.*';
       } catch (err) {
@@ -145,7 +144,8 @@ async function ask(text) {
         $('status').textContent = READY;
       }
     }
-    if (!footer && TIMELY.test(text)) footer = '\n\n*Not looked up, so this may be wrong or out of date. For current facts, connect to the internet and turn on Wikipedia lookup.*';
+    // The model is too small to warn about this reliably, so the page does it.
+    if (!footer && isTimely(text)) footer = `\n\n*Not looked up, so this may be wrong or out of date. ${navigator.onLine ? 'Set Wikipedia lookup to Automatic' : 'Connect to the internet'} and ask again.*`;
     const history = await trim([...chat.messages, prompt], CONTEXT - MAX_ANSWER - 100, async s => (await wllama.tokenize(s)).length);
     if (!history.length) return addError('That message is too long for the model. Shorten it and send it again.');
     $('input').value = '';
@@ -249,8 +249,8 @@ $('download').onclick = () => {
   loadModel();
 };
 
-$('lookup').checked = localStorage.lookup === 'on';
-$('lookup').onchange = () => { localStorage.lookup = $('lookup').checked ? 'on' : 'off'; };
+$('lookup').value = localStorage.lookupMode ?? 'auto';
+$('lookup').onchange = () => { localStorage.lookupMode = $('lookup').value; };
 const showConnection = () => {
   $('lookup').disabled = !navigator.onLine;
   $('offline').hidden = navigator.onLine;

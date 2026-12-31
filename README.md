@@ -22,7 +22,7 @@ Then open http://localhost:8000. Opening `index.html` directly from disk does no
 - `app.js`: the chat page. The model address is the `MODEL` constant at the top.
 - `sw.js`: keeps the page available offline and adds the headers that multi-core speed needs.
 - `trim.js`: drops the oldest messages when a chat outgrows the model's memory. Test: `node trim.test.mjs`.
-- `lookup.js`: when lookup is on, sends the question to Wikipedia and picks the relevant sentences. Test: `node lookup.test.mjs`.
+- `lookup.js`: sends questions about current facts to Wikipedia (automatically by default; the page has an Always and an Off setting) and picks the relevant sentences. Test: `node lookup.test.mjs`.
 - `py.js`: runs Python answers in the browser. Only the standard library is included, so no NumPy or pandas, and `input()` does not work.
 - `vendor/`: wllama 4.1.0 (runs the model), marked 18.4.5 , DOMPurify 3.5.3 (display answers safely) and Pyodide 314.0.8 (runs Python).
 
