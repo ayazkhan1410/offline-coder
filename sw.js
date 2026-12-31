@@ -1,6 +1,7 @@
 // Keeps the page usable offline, and adds the headers browsers require for multi-core WebAssembly.
 const CACHE = 'offline-coder';
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'trim.js', 'vendor/wllama.js', 'vendor/wllama.wasm', 'vendor/marked.js', 'vendor/purify.js'];
+const FILES = ['./', 'index.html', 'style.css', 'app.js', 'trim.js', 'lookup.js', 'py.js', 'vendor/wllama.js', 'vendor/wllama.wasm', 'vendor/marked.js', 'vendor/purify.js',
+  ...['pyodide.mjs', 'pyodide.asm.mjs', 'pyodide.asm.wasm', 'python_stdlib.zip', 'pyodide-lock.json'].map(f => 'vendor/pyodide/' + f)];
 
 self.addEventListener('install', e => {
   self.skipWaiting();
@@ -18,7 +19,8 @@ async function respond(request) {
   const cache = await caches.open(CACHE);
   let res;
   try {
-    res = await fetch(request);
+    // no-cache asks the server whether each file changed, so an update never mixes old and new files.
+    res = await fetch(request, { cache: 'no-cache' });
     if (res.status === 200 && res.type !== 'opaque') await cache.put(request, res.clone());
   } catch (err) {
     res = await cache.match(request, { ignoreSearch: true });

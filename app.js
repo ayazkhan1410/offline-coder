@@ -2,15 +2,19 @@ import { Wllama, LoggerWithoutDebug } from './vendor/wllama.js';
 import { marked } from './vendor/marked.js';
 import DOMPurify from './vendor/purify.js';
 import { trim } from './trim.js';
+import { lookup } from './lookup.js';
 
-const MODEL = 'https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf';
+const MODEL = 'https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf';
 const CONTEXT = 8192, MAX_ANSWER = 2048;
-const SYSTEM = { role: 'system', content: 'You are a helpful coding assistant. Answer directly, put code in fenced Markdown blocks with the language name, and say so when you are unsure.' };
+// The model is too small to warn about this reliably, so the page does it.
+const TIMELY = /\b(who(’s|'s| is| are| was| won)|latest|newest|currently|today|news|price|president|prime minister|pm of|20[2-9]\d)\b/i;
+const system = () => ({ role: 'system', content: `You are a helpful coding assistant. Answer directly, put code in fenced Markdown blocks with the language name, and say so when you are unsure. Today is ${new Date().toDateString()}.` });
 
 const $ = id => document.getElementById(id);
 const wllama = new Wllama({ default: new URL('vendor/wllama.wasm', location).href }, { allowOffline: true, logger: LoggerWithoutDebug, suppressNativeLog: true });
 const newChat = () => ({ id: crypto.randomUUID(), updated: 0, messages: [] });
 let chat = newChat();
+const READY = 'Ready, works offline';
 let running = null; // AbortController while an answer is being written
 
 // Each chat has its own key, so two open tabs don't overwrite each other's chats.
@@ -71,12 +75,42 @@ function addError(text) {
 }
 function renderMarkdown(node, text) {
   // Images are blocked so an answer can't make the browser contact another site.
-  node.innerHTML = DOMPurify.sanitize(marked.parse(text), { FORBID_TAGS: ['img', 'style', 'form', 'input', 'video', 'audio', 'svg'], FORBID_ATTR: ['style', 'id', 'class'] });
+  node.innerHTML = DOMPurify.sanitize(marked.parse(text), { FORBID_TAGS: ['img', 'style', 'form', 'input', 'video', 'audio', 'svg'], FORBID_ATTR: ['style', 'id'] });
+  for (const a of node.querySelectorAll('a')) { a.target = '_blank'; a.rel = 'noopener'; }
   for (const pre of node.querySelectorAll('pre')) {
     const box = el('div', 'code', '');
     pre.replaceWith(box);
     box.append(pre, el('button', 'copy', 'Copy'));
+    if (pre.querySelector('.language-python, .language-py')) box.append(el('button', 'run', 'Run'));
   }
+  for (const styled of node.querySelectorAll('pre [class]')) styled.removeAttribute('class');
+}
+function runPython(button) {
+  const box = button.parentElement;
+  if (button.stop) return button.stop();
+  box.querySelector('.output')?.remove();
+  const output = el('pre', 'output', 'Starting Python…');
+  output.setAttribute('role', 'status');
+  box.append(output);
+  let started = false;
+  const write = text => {
+    output.textContent = started ? output.textContent + text : text;
+    started = true;
+  };
+  const worker = new Worker('py.js', { type: 'module' });
+  const finish = () => {
+    worker.terminate();
+    button.stop = null;
+    button.textContent = 'Run';
+  };
+  button.textContent = 'Stop';
+  button.stop = () => { write('Stopped.\n'); finish(); };
+  worker.onmessage = ({ data }) => {
+    if (data.text) write(data.text);
+    if (data.done) finish();
+  };
+  worker.onerror = () => { write('Python could not start. Reload the page and try again.\n'); finish(); };
+  worker.postMessage(box.querySelector('code').textContent);
 }
 function toggleMenu(open) {
   $('sidebar').classList.toggle('show', open);
@@ -94,7 +128,25 @@ async function ask(text) {
   const log = $('log');
   const question = { role: 'user', content: text };
   try {
-    const history = await trim([...chat.messages, question], CONTEXT - MAX_ANSWER - 100, async s => (await wllama.tokenize(s)).length);
+    let prompt = question, footer = '';
+    if ($('lookup').checked && navigator.onLine) {
+      $('status').textContent = 'Searching Wikipedia…';
+      try {
+        const found = await lookup(text, running.signal);
+        if (found.text) {
+          prompt = { role: 'user', content: `Reference text from Wikipedia, fetched today:\n${found.text}\n\nAnswer using the reference text where it is relevant. Question: ${text}` };
+          footer = '\n\nLooked up on Wikipedia: ' + found.titles.map(t => `[${t}](https://en.wikipedia.org/wiki/${encodeURIComponent(t.replaceAll(' ', '_'))})`).join(', ');
+        } else footer = '\n\n*Wikipedia had nothing on this, so the answer may be out of date.*';
+      } catch (err) {
+        if (running.signal.aborted) return;
+        console.error(err);
+        footer = '\n\n*Wikipedia could not be reached, so the answer may be out of date.*';
+      } finally {
+        $('status').textContent = READY;
+      }
+    }
+    if (!footer && TIMELY.test(text)) footer = '\n\n*Not looked up, so this may be wrong or out of date. For current facts, connect to the internet and turn on Wikipedia lookup.*';
+    const history = await trim([...chat.messages, prompt], CONTEXT - MAX_ANSWER - 100, async s => (await wllama.tokenize(s)).length);
     if (!history.length) return addError('That message is too long for the model. Shorten it and send it again.');
     $('input').value = '';
     chat.messages.push(question);
@@ -102,6 +154,7 @@ async function ask(text) {
     addMessage(question);
 
     const node = addMessage({ role: 'assistant', content: 'Thinking…' });
+    node.classList.add('writing');
     log.scrollTop = log.scrollHeight;
     let answer = '', cutOff = false, frame = 0;
     const draw = () => {
@@ -111,7 +164,7 @@ async function ask(text) {
       if (atBottom) log.scrollTop = log.scrollHeight;
     };
     try {
-      const stream = await wllama.createChatCompletion({ messages: [SYSTEM, ...history], max_tokens: MAX_ANSWER, temperature: 0.2, top_p: 0.9, stream: true, abortSignal: running.signal });
+      const stream = await wllama.createChatCompletion({ messages: [system(), ...history], chat_template_kwargs: { enable_thinking: false }, max_tokens: MAX_ANSWER, temperature: 0.2, top_p: 0.9, stream: true, abortSignal: running.signal });
       for await (const { choices: [choice] } of stream) {
         answer += choice?.delta?.content ?? '';
         cutOff ||= choice?.finish_reason === 'length';
@@ -121,7 +174,9 @@ async function ask(text) {
       cancelAnimationFrame(frame);
       if (cutOff) answer += '\n\n*The answer reached its length limit. Send "continue" for the rest.*';
       if (answer) {
+        answer += footer;
         draw();
+        node.classList.remove('writing');
         chat.messages.push({ role: 'assistant', content: answer });
         save();
       } else node.remove();
@@ -155,8 +210,10 @@ async function loadModel() {
   try {
     await wllama.loadModelFromUrl(MODEL, options);
     $('setup').hidden = true;
-    $('status').textContent = 'Ready, works offline';
+    $('status').textContent = READY;
     $('send').disabled = false;
+    // Frees the space used by a model from an earlier version of this site.
+    wllama.cacheManager.deleteMany(e => e.metadata.originalURL !== MODEL).catch(console.error);
   } catch (err) {
     console.error(err);
     $('status').textContent = 'Model not loaded';
@@ -179,8 +236,9 @@ $('input').onkeydown = e => {
   if (!running) $('form').requestSubmit();
 };
 $('log').onclick = async e => {
+  if (e.target.matches('.run')) return runPython(e.target);
   if (!e.target.matches('.copy')) return;
-  await navigator.clipboard.writeText(e.target.previousElementSibling.textContent);
+  await navigator.clipboard.writeText(e.target.parentElement.querySelector('code').textContent);
   e.target.textContent = 'Copied';
   setTimeout(() => { e.target.textContent = 'Copy'; }, 1500);
 };
@@ -190,6 +248,16 @@ $('download').onclick = () => {
   navigator.storage.persist?.(); // asks the browser not to evict the model
   loadModel();
 };
+
+$('lookup').checked = localStorage.lookup === 'on';
+$('lookup').onchange = () => { localStorage.lookup = $('lookup').checked ? 'on' : 'off'; };
+const showConnection = () => {
+  $('lookup').disabled = !navigator.onLine;
+  $('offline').hidden = navigator.onLine;
+};
+addEventListener('online', showConnection);
+addEventListener('offline', showConnection);
+showConnection();
 
 async function start() {
   renderSidebar();

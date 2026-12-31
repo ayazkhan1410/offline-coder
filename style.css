@@ -31,15 +31,18 @@ h1 { font-size: 16px; margin: 0; }
 #status { margin-left: auto; color: var(--dim); font-size: 14px; text-align: right; }
 #menu { display: none; }
 #log { flex: 1; overflow-y: auto; padding: 24px 16px; }
-#log > *, #setup, #form, #note { width: 100%; max-width: 760px; margin-inline: auto; }
+#log > *, #setup, #form, #lookup-row, #note { width: 100%; max-width: 760px; margin-inline: auto; }
 .user { width: fit-content !important; max-width: min(600px, 85%) !important; margin: 0 max(0px, (100% - 760px) / 2) 24px auto !important; padding: 8px 14px; border-radius: 12px; background: var(--side); white-space: pre-wrap; overflow-wrap: anywhere; }
 .assistant { margin-bottom: 28px !important; overflow-wrap: anywhere; }
 .assistant > :first-child { margin-top: 0; }
 .error { color: light-dark(#a3261b, #ff9d92); }
 code { font: 14px/1.5 ui-monospace, monospace; }
 .code { position: relative; margin: 12px 0; }
-.code pre { margin: 0; padding: 14px 70px 14px 14px; overflow-x: auto; background: var(--side); border: 1px solid var(--line); border-radius: 8px; }
-.copy { position: absolute; top: 7px; right: 7px; padding: 2px 9px; font-size: 13px; background: var(--bg); }
+.code pre { margin: 0; padding: 44px 14px 14px; overflow-x: auto; background: var(--side); border: 1px solid var(--line); border-radius: 8px; }
+.copy, .run { position: absolute; top: 7px; right: 7px; padding: 2px 9px; font-size: 13px; background: var(--bg); }
+.run { right: 74px; }
+.writing .run { display: none; }
+.code .output { margin-top: 6px; padding: 10px 14px; max-height: 300px; overflow: auto; background: none; white-space: pre-wrap; font: 14px/1.5 ui-monospace, monospace; }
 table { display: block; overflow-x: auto; border-collapse: collapse; }
 td, th { border: 1px solid var(--line); padding: 4px 10px; }
 
@@ -49,7 +52,9 @@ progress { width: 100%; accent-color: var(--accent); }
 #form { display: flex; align-items: flex-end; gap: 8px; padding: 0 16px; }
 #input { flex: 1; min-width: 0; resize: none; field-sizing: content; min-height: 44px; max-height: 40dvh; padding: 9px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
 #send { min-height: 44px; min-width: 72px; }
-#note { margin-block: 8px 12px; padding: 0 16px; color: var(--dim); font-size: 13px; }
+#lookup-row { margin-top: 8px; padding: 0 16px; font-size: 14px; }
+#lookup { accent-color: var(--accent); }
+#note { margin-block: 4px 12px; padding: 0 16px; color: var(--dim); font-size: 13px; }
 
 @media (max-width: 720px) {
   #menu { display: block; }
